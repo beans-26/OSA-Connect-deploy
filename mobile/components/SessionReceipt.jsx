@@ -24,7 +24,12 @@ export const formatDuration = (seconds) => {
 export const FLAGGED_ENDS = ['left_area', 'location_off', 'app_closed', 'idle'];
 
 
-// highlight: the label is coloured too (Time In green, Time Out red)
+// Readable text colours on the light and the dark card (same as the website's --s-*-text tokens)
+const tones = (isDarkMode) => (isDarkMode
+    ? { good: '#6ee7b7', bad: '#fca5a5', amber: '#fcd34d' }
+    : { good: '#047857', bad: '#b91c1c', amber: '#92400e' });
+
+// highlight: the label is coloured too (Time In green)
 const Line = ({ styles, label, value, color, highlight = false }) => (
     <View style={styles.line}>
         <Text style={[styles.lineLabel, highlight && color && { color }]}>{label}</Text>
@@ -34,7 +39,8 @@ const Line = ({ styles, label, value, color, highlight = false }) => (
 
 // The receipt's lines and activity list, without the pop-up around it
 export function SessionReceiptBody({ receipt, hideDate = false }) {
-    const { colors } = useTheme();
+    const { colors, isDarkMode } = useTheme();
+    const tone = tones(isDarkMode);
     const styles = getStyles(colors);
     const flagged = FLAGGED_ENDS.includes(receipt.end_reason);
 
@@ -42,21 +48,21 @@ export function SessionReceiptBody({ receipt, hideDate = false }) {
         <View>
             {!hideDate && <Line styles={styles} label="DATE" value={receiptDate(receipt.time_in)} />}
             <Line styles={styles} label="ASSIGNED BUILDING" value={receipt.building ? `${receipt.building}${receipt.site_code ? ` (${receipt.site_code})` : ''}` : '—'} />
-            <Line styles={styles} label="TIME IN" value={receiptTime(receipt.time_in)} color="#059669" highlight />
-            <Line styles={styles} label="TIME OUT" value={receipt.time_out ? receiptTime(receipt.time_out) : 'Still running'} color="#dc2626" highlight />
+            <Line styles={styles} label="TIME IN" value={receiptTime(receipt.time_in)} color={tone.good} highlight />
+            <Line styles={styles} label="TIME OUT" value={receipt.time_out ? receiptTime(receipt.time_out) : 'Still running'} />
             <Line styles={styles} label="TIME SERVED" value={formatDuration(receipt.duration_seconds)} />
             {/* Time outside the service area: the timer was paused, so it isn't part of Time Served */}
             <Line
                 styles={styles}
                 label="OUT OF AREA"
                 value={receipt.paused_seconds > 0 ? formatDuration(receipt.paused_seconds) : 'None'}
-                color={receipt.paused_seconds > 0 ? '#b45309' : undefined}
+                color={receipt.paused_seconds > 0 ? tone.amber : undefined}
             />
             <Line
                 styles={styles}
                 label="ENDED BY"
                 value={`${receipt.end_reason_label || '—'}${receipt.out_distance_m != null && flagged ? ` (${receipt.out_distance_m} m away)` : ''}`}
-                color={flagged ? '#dc2626' : '#059669'}
+                color={flagged ? tone.bad : tone.good}
             />
 
         </View>
@@ -65,11 +71,11 @@ export function SessionReceiptBody({ receipt, hideDate = false }) {
 
 // Pop-up shown right after a session ends
 export default function SessionReceipt({ receipt, onClose }) {
-    const { colors } = useTheme();
+    const { colors, isDarkMode } = useTheme();
     const styles = getStyles(colors);
     if (!receipt) return null;
     const flagged = FLAGGED_ENDS.includes(receipt.end_reason);
-    const accent = flagged ? '#dc2626' : '#059669';
+    const accent = flagged ? tones(isDarkMode).bad : tones(isDarkMode).good;
 
     return (
         <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>

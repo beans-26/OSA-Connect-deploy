@@ -362,9 +362,10 @@ const DashboardBody = () => {
 
 
     const user = JSON.parse(localStorage.getItem('user') || '{}');
-    const activeTicket = tickets.find(t => t.status === 'Ongoing') || tickets.find(t => t.status === 'Active');
+    // Same-day e-tickets share one timer: their lead (the others have combined_into) carries the combined hours
+    const activeTicket = tickets.find(t => t.status === 'Ongoing') || tickets.find(t => t.status === 'Active' && !t.combined_into) || tickets.find(t => t.status === 'Active');
     // Stored hours (before the open session); the live elapsed time is subtracted below
-    const displayHours = activeTicket ? (activeTicket.base_remaining_hours ?? activeTicket.remaining_hours) : 0;
+    const displayHours = activeTicket ? (activeTicket.combined_base_remaining_hours ?? activeTicket.base_remaining_hours ?? activeTicket.remaining_hours) : 0;
     // Same as the mobile app: a session can't be ended in its first 20 seconds.
     // Re-rendered every second by the countdown's elapsed tick.
     const END_COOLDOWN_S = 20;

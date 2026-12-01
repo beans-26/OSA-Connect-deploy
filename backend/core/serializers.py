@@ -95,6 +95,7 @@ class ETicketSerializer(serializers.DocumentSerializer):
         else:
             data['served_today'] = instance.status == 'Ongoing'
         data['active_time_in'] = None
+        elapsed = 0  # hours served in the running session so far
         data['station'] = {'lat': instance.lat, 'lng': instance.lng, 'radius': instance.radius, 'site_code': getattr(instance, 'site_code', None)}
         from core.views import _assigned_site_code
         assigned_code = _assigned_site_code(instance, extras['sites'] if extras is not None else None)
@@ -119,6 +120,27 @@ class ETicketSerializer(serializers.DocumentSerializer):
                     elapsed = max(0, (now - time_in).total_seconds() - paused) / 3600
                     data['remaining_hours'] = max(0, instance.remaining_hours - elapsed)
             except: pass
+
+        # Same-day e-tickets share one timer (views.same_day_groups): the lead carries their combined hours for the
+        # countdown, the others point to it, and all of them are served at the day's first site
+        if instance.status in ('Active', 'Ongoing'):
+            from core.views import same_day_groups, same_day_tickets
+            if extras is not None:
+                group = extras['groups'].get(instance.id)
+            else:
+                group = same_day_groups(same_day_tickets(instance)).get(instance.id)
+            if group:
+                if group['lead'] == instance.id:
+                    data['combined_base_remaining_hours'] = group['base']
+                    data['combined_remaining_hours'] = max(0, group['base'] - elapsed)
+                    data['combined_count'] = len(group['ids'])
+                else:
+                    data['combined_into'] = str(group['lead'])
+                first = group['first']
+                if first.id != instance.id:
+                    first_code = _assigned_site_code(first, extras['sites'] if extras is not None else None)
+                    if first_code:
+                        data['assigned_site'] = {'site_code': first_code, 'name': first.assigned_location}
 
         # 3. Violation Details Mapping (Manual Dereference)
         try:

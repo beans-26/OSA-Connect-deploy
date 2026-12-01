@@ -80,6 +80,10 @@ body {
   --s-border: #e2e8f0;
   --s-danger: #ef4444;
   --s-success: #10b981;
+  /* readable text on the card (receipts): darker than the fill colours above */
+  --s-danger-text: #b91c1c;
+  --s-success-text: #047857;
+  --s-amber-text: #92400e;
   /* the side menu and settings: active item, toggles, avatar, "hours remaining" chip */
   --s-accent: #1e3a8a;
   --s-accent-soft: #e8ecf8;
@@ -101,6 +105,9 @@ body {
   --s-border: #334155;
   --s-danger: #f87171;
   --s-success: #34d399;
+  --s-danger-text: #fca5a5;
+  --s-success-text: #6ee7b7;
+  --s-amber-text: #fcd34d;
   --s-accent: #3b82f6;
   --s-accent-soft: rgba(59, 130, 246, 0.16);
   --s-warn-bg: rgba(245, 158, 11, 0.16);
@@ -121,6 +128,10 @@ body {
   --s-border: #e2e8f0;
   --s-danger: #ef4444;
   --s-success: #10b981;
+  /* readable text on the card (receipts): darker than the fill colours above */
+  --s-danger-text: #b91c1c;
+  --s-success-text: #047857;
+  --s-amber-text: #92400e;
 }
 
 .dark .receipt-colors {
@@ -135,6 +146,9 @@ body {
   --s-border: #334155;
   --s-danger: #f87171;
   --s-success: #34d399;
+  --s-danger-text: #fca5a5;
+  --s-success-text: #6ee7b7;
+  --s-amber-text: #fcd34d;
 }
 
 /* A row that scrolls sideways without showing a scrollbar (e.g. the History filter chips on phones) */

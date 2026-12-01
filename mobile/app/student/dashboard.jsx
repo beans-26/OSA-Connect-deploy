@@ -212,6 +212,7 @@ export default function Dashboard() {
             setRecords({ violations: studentViolations, tickets: studentTickets });
             // Same ticket selection and countdown source as the web dashboard
             const activeTicket = studentTickets.find(t => t.status === 'Ongoing')
+                || studentTickets.find(t => t.status === 'Active' && !t.combined_into)
                 || studentTickets.find(t => t.status === 'Active');
             // Ended while the app was closed (background tracking saved its receipt)
             const saved = await AsyncStorage.getItem(LAST_RECEIPT_KEY);
@@ -226,7 +227,8 @@ export default function Dashboard() {
                 setStartTime(null);
                 setElapsedSeconds(0);
             } else {
-                const baseHours = activeTicket.base_remaining_hours ?? activeTicket.remaining_hours ?? 0;
+                // Same-day e-tickets share one timer: the lead carries their combined hours
+                const baseHours = activeTicket.combined_base_remaining_hours ?? activeTicket.base_remaining_hours ?? activeTicket.remaining_hours ?? 0;
                 setRequiredSeconds(Math.floor(baseHours * 3600));
                 const station = activeTicket.station || {};
                 setTargetLocation({
@@ -243,7 +245,7 @@ export default function Dashboard() {
                     // Time served so far, measured by the server's own clock: balance before this session
                     // minus the live balance. Parsing active_time_in instead broke on Vercel, which stores
                     // naive UTC that phones read as local time (sessions looked 8 h old and showed 0:00:00).
-                    const liveHours = activeTicket.remaining_hours ?? baseHours;
+                    const liveHours = activeTicket.combined_remaining_hours ?? activeTicket.remaining_hours ?? baseHours;
                     const elapsedSinceIn = Math.max(0, Math.round((baseHours - liveHours) * 3600));
                     setTimerActive(true);
                     // Anchor to this phone's clock so the countdown keeps ticking between polls
@@ -305,7 +307,7 @@ export default function Dashboard() {
         setWalkthroughReplay(true);
     }, [walkthroughAsk]);
 
-    const openTicket = tickets.find(t => t.status === 'Ongoing') || tickets.find(t => t.status === 'Active');
+    const openTicket = tickets.find(t => t.status === 'Ongoing') || tickets.find(t => t.status === 'Active' && !t.combined_into) || tickets.find(t => t.status === 'Active');
     const completedTicket = !walkthroughOpen && !receipt && seenCompleted
         ? tickets.find((t) => t.status === 'Completed' && !seenCompleted.includes(t.id))
         : null;
@@ -529,7 +531,7 @@ export default function Dashboard() {
             showAlert('Invalid QR Code', timerActive ? NOT_A_STOP_QR : NOT_A_START_QR);
             return;
         }
-        const activeTicket = tickets.find(t => t.status === 'Ongoing') || tickets.find(t => t.status === 'Active');
+        const activeTicket = tickets.find(t => t.status === 'Ongoing') || tickets.find(t => t.status === 'Active' && !t.combined_into) || tickets.find(t => t.status === 'Active');
         if (!activeTicket) {
             showAlert('Error', "You don't have any active service tickets.");
             return;

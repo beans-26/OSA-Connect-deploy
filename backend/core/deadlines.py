@@ -54,7 +54,10 @@ def deadline_end(ticket):
 def _missed_days(ticket, first, last):
     """Counted days from first to last (inclusive) on which the student served no time."""
     served = set()
-    logs = TimeLog.objects(eticket=ticket, time_in__lt=_utc_midnight(last + datetime.timedelta(days=1))).only(
+    # Same-day e-tickets share one timer (views.same_day_tickets): a day served on any of them counts for all
+    from .views import same_day_tickets
+    group = [t.id for t in same_day_tickets(ticket)]
+    logs = TimeLog.objects(eticket__in=group, time_in__lt=_utc_midnight(last + datetime.timedelta(days=1))).only(
         'time_in', 'time_out', 'duration_seconds')
     for log in logs:
         if not log.time_in:
@@ -79,7 +82,7 @@ def apply_missed_day_hours(force=False):
     _last_check[0] = time.monotonic()
     yesterday = datetime.datetime.now(PH).date() - datetime.timedelta(days=1)
     for ticket in ETicket.objects(status__in=OPEN_STATUSES, created_at__ne=None).only(
-            'id', 'created_at', 'missed_checked_through'):
+            'id', 'created_at', 'missed_checked_through', 'violation'):
         try:
             first = deadline_date(ticket) + datetime.timedelta(days=1)
             checked = ticket.missed_checked_through

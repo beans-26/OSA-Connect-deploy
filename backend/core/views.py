@@ -189,7 +189,13 @@ def ticket_list_extras(tickets):
     for site in ServiceSite.objects(is_active=True).only('site_code', 'name'):
         sites[site.site_code.upper()] = site.site_code
         sites.setdefault((site.name or '').strip().lower(), site.site_code)
-    return {'served_today': served_today, 'open_since': open_since, 'last_out': last_out, 'sites': sites}
+    # Same-day e-tickets share one timer: their combined hours, and time served on one counts for all of them
+    groups = same_day_groups(tickets)
+    by_id = {t.id: t for t in tickets}
+    for info in {id(g): g for g in groups.values()}.values():
+        if any(i in served_today or getattr(by_id.get(i), 'status', None) == 'Ongoing' for i in info['ids']):
+            served_today.update(info['ids'])
+    return {'served_today': served_today, 'open_since': open_since, 'last_out': last_out, 'sites': sites, 'groups': groups}
 
 
 def _assigned_site_code(eticket, sites=None):
@@ -2362,9 +2368,88 @@ def session_paused_seconds(log, until):
     return paused
 
 
+# Same-day e-tickets share one timer: a student's e-tickets approved on the same (Philippine) day are served in one
+# go. The session runs on the "lead" (the earliest of them still open, or the one already running), at the site
+# of the day's first ticket; when it ends, time beyond the lead's hours carries over to the next ticket, then the
+# next. Each ticket still completes, and is cleared, on its own. Nothing new is stored: the group is worked out from
+# the tickets' approval days (ETicket.created_at).
+OPEN_TICKET_STATUSES = ('Active', 'Ongoing')
+
+
+def _ref_id(doc, field):
+    """The id a reference field points to, without loading the referenced document."""
+    value = doc._data.get(field)
+    return getattr(value, 'id', value)
+
+
+def _ph_day(dt):
+    from .deadlines import ph_date
+    return ph_date(dt) if dt else None
+
+
+def same_day_tickets(eticket, statuses=None):
+    """The student's e-tickets approved on the same Philippine day as this one (itself included), earliest first.
+    statuses limits them (default: all but Dismissed)."""
+    from .deadlines import _utc_midnight
+    day = _ph_day(eticket.created_at)
+    student_id = _ref_id(eticket.violation, 'student') if eticket.violation else None
+    if not day or not student_id:
+        return [eticket]
+    violation_ids = [v.id for v in ViolationReport.objects(student=student_id).only('id')]
+    q = ETicket.objects(violation__in=violation_ids, created_at__gte=_utc_midnight(day),
+                        created_at__lt=_utc_midnight(day + datetime.timedelta(days=1)))
+    q = q.filter(status__in=list(statuses)) if statuses else q.filter(status__ne='Dismissed')
+    return list(q.order_by('created_at')) or [eticket]
+
+
+def _group_lead(open_tickets):
+    """The ticket a same-day group's session runs on: the one already running, else the earliest."""
+    return next((t for t in open_tickets if t.status == 'Ongoing'), open_tickets[0]) if open_tickets else None
+
+
+def same_day_lead(eticket):
+    """The open ticket this ticket's time is served through (itself when it has no same-day siblings)."""
+    return _group_lead(same_day_tickets(eticket, OPEN_TICKET_STATUSES)) or eticket
+
+
+def running_session_ticket(eticket):
+    """The same-day ticket with a session running (an older app may ping or time out with a sibling's id)."""
+    if TimeLog.objects(eticket=eticket, time_out=None).first():
+        return eticket
+    for t in same_day_tickets(eticket, OPEN_TICKET_STATUSES):
+        if t.id != eticket.id and TimeLog.objects(eticket=t, time_out=None).first():
+            return t
+    return eticket
+
+
+def same_day_groups(tickets):
+    """For a list of tickets: {open ticket id: {'lead', 'ids', 'base', 'first'}} for every open ticket that shares its
+    approval day with another (not dismissed) ticket of the same student. ids: the day's open tickets; base: their
+    stored hours left, added up (the countdown's start); first: the day's first ticket (its site is where they're
+    all served)."""
+    dated = [t for t in tickets if t.status != 'Dismissed' and t.created_at]
+    if len(dated) < 2 or not any(t.status in OPEN_TICKET_STATUSES for t in dated):
+        return {}
+    v_ids = {t.id: _ref_id(t, 'violation') for t in dated}
+    students = {v.id: _ref_id(v, 'student') for v in ViolationReport.objects(id__in=list(v_ids.values())).only('student')}
+    by_key = {}
+    for t in sorted(dated, key=lambda t: t.created_at):
+        by_key.setdefault((students.get(v_ids[t.id]), _ph_day(t.created_at)), []).append(t)
+    groups = {}
+    for (student, _), members in by_key.items():
+        open_members = [t for t in members if t.status in OPEN_TICKET_STATUSES]
+        if student is None or len(members) < 2 or not open_members:
+            continue
+        info = {'lead': _group_lead(open_members).id, 'ids': [t.id for t in open_members],
+                'base': sum(t.remaining_hours or 0 for t in open_members), 'first': members[0]}
+        for t in open_members:
+            groups[t.id] = info
+    return groups
+
+
 def end_session(log, eticket, reason, time_out=None, lat=None, lng=None, distance=None):
     """Closes a running session, deducts the time served (minus the time spent outside the site), and
-    returns its receipt."""
+    returns its receipt. Time beyond this ticket's hours carries over to its same-day tickets."""
     log.time_out = max(time_out or utc_now(), log.time_in)
     log.paused_seconds = min(session_paused_seconds(log, log.time_out), (log.time_out - log.time_in).total_seconds())
     duration = max(0, (log.time_out - log.time_in).total_seconds() - log.paused_seconds)
@@ -2376,20 +2461,46 @@ def end_session(log, eticket, reason, time_out=None, lat=None, lng=None, distanc
         log.site_code, log.site_name = _session_site(eticket)
     log.save()
 
-    eticket.remaining_hours = max(0, eticket.remaining_hours - duration / 3600)
-    if eticket.remaining_hours <= 0.01:
-        eticket.remaining_hours = 0
-        eticket.status = "Completed"
-        eticket.completed_at = utc_now()
-        eticket.violation.status = "Completed"
-        eticket.violation.save()
-    else:
-        eticket.status = "Active"
-    eticket.save()
-    if eticket.status == "Completed" and log.end_reason == 'scanned_out':
+    served = duration / 3600
+    carry = max(0.0, served - (eticket.remaining_hours or 0))  # beyond this ticket's hours
+    eticket.remaining_hours = max(0, eticket.remaining_hours - served)
+    _finish_if_done(eticket, default_status="Active")
+    # The rest goes to the same-day tickets, earliest first
+    group_left = eticket.remaining_hours
+    for t in same_day_tickets(eticket, OPEN_TICKET_STATUSES):
+        if t.id == eticket.id:
+            continue
+        if carry > 0:
+            take = min(carry, t.remaining_hours or 0)
+            t.remaining_hours = max(0, (t.remaining_hours or 0) - take)
+            carry -= take
+            _finish_if_done(t)
+        group_left += t.remaining_hours or 0
+    # "Finished the required hours" only when the whole same-day group is done
+    if group_left <= DONE_HOURS and log.end_reason == 'scanned_out':
         log.end_reason = 'completed'
         log.save()
-    return timelog_receipt(log, eticket)
+    receipt = timelog_receipt(log, eticket)
+    receipt['remaining_hours'] = group_left  # what's left to serve on this timer
+    return receipt
+
+
+# Hours left that count as none (rounding): under half a second. It used to be 0.01 h (36 s), which finished the
+# 30-second demo tickets as soon as any session ended.
+DONE_HOURS = 0.5 / 3600
+
+
+def _finish_if_done(ticket, default_status=None):
+    """Saves a ticket after time was deducted: Completed (and its report too) once no hours are left."""
+    if (ticket.remaining_hours or 0) <= DONE_HOURS:
+        ticket.remaining_hours = 0
+        ticket.status = "Completed"
+        ticket.completed_at = utc_now()
+        ticket.violation.status = "Completed"
+        ticket.violation.save()
+    elif default_status:
+        ticket.status = default_status
+    ticket.save()
 
 
 def stop_silent_sessions():
@@ -2452,6 +2563,8 @@ class TimeLogViewSet(viewsets.ModelViewSet):
                 if eticket.status in ('Completed', 'Cleared', 'Finished') or (eticket.remaining_hours or 0) <= 0:
                     return Response({"error": "You've already finished the service hours for this ticket. Bring your forms to the OSA office for clearance.", "code": "ticket_done"},
                                     status=status.HTTP_400_BAD_REQUEST)
+                # Same-day e-tickets share one timer: the session runs on their lead, at the day's first site
+                eticket = same_day_lead(eticket)
 
                 # Only a registered service site's QR (its site code) starts the timer. The old hard-coded
                 # OSA and building codes, and QRs carrying coordinates, are no longer accepted.
@@ -2459,8 +2572,9 @@ class TimeLogViewSet(viewsets.ModelViewSet):
                 if not site_code:
                     return Response({"error": "Scan the QR code posted at your service site to start your timer."}, status=status.HTTP_400_BAD_REQUEST)
 
-                # Assigned to a site: only that site's QR starts the timer (not other sites)
-                assigned_code = _assigned_site_code(eticket)
+                # Assigned to a site: only that site's QR starts the timer (not other sites). Same-day tickets
+                # are all served at the site of the day's first ticket.
+                assigned_code = _assigned_site_code(same_day_tickets(eticket)[0])
                 if assigned_code and site_code != assigned_code:
                     assigned = ServiceSite.objects.filter(site_code=assigned_code).first()
                     label = f"{assigned.name} ({assigned_code})" if assigned else assigned_code
@@ -2503,6 +2617,7 @@ class TimeLogViewSet(viewsets.ModelViewSet):
                 eticket.save()
                 return Response(TimeLogSerializer(log).data)
             else:
+                eticket = running_session_ticket(eticket)  # the same-day ticket the session runs on
                 site_code = str(request.data.get('site_code') or '').strip().upper()
                 # Ending with a site QR: it must be the site the session started at
                 if site_code and eticket.site_code and site_code != eticket.site_code:
@@ -2550,6 +2665,7 @@ class TimeLogViewSet(viewsets.ModelViewSet):
             return Response({"error": "Ticket not found"}, status=status.HTTP_404_NOT_FOUND)
         if not owns_ticket(request, eticket):
             return self._forbidden_ticket()
+        eticket = running_session_ticket(eticket)  # the same-day ticket the session runs on
         log = TimeLog.objects.filter(eticket=eticket, time_out=None).order_by('-time_in').first()
         if not log:
             # Already ended (e.g. from the other device); the latest receipt says how
@@ -2609,6 +2725,7 @@ class TimeLogViewSet(viewsets.ModelViewSet):
             return Response({"error": "Ticket not found"}, status=status.HTTP_404_NOT_FOUND)
         if not owns_ticket(request, eticket):
             return self._forbidden_ticket()
+        eticket = running_session_ticket(eticket)
         log = TimeLog.objects.filter(eticket=eticket, time_out=None).order_by('-time_in').first()
         if not log:
             return Response({"error": "No active session"}, status=status.HTTP_400_BAD_REQUEST)
