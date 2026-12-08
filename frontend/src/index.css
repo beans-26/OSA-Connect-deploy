@@ -82,6 +82,10 @@ body {
   --s-success: #10b981;
   /* readable text on the card (receipts): darker than the fill colours above */
   --s-danger-text: #b91c1c;
+  /* stopped-by-system endings on receipts: violet instead of red */
+  --s-flag-text: #6d28d9;
+  /* Time Out on receipts: light orange */
+  --s-timeout-text: #c2410c;
   --s-success-text: #047857;
   --s-amber-text: #92400e;
   /* the side menu and settings: active item, toggles, avatar, "hours remaining" chip */
@@ -106,6 +110,10 @@ body {
   --s-danger: #f87171;
   --s-success: #34d399;
   --s-danger-text: #fca5a5;
+  /* stopped-by-system endings on receipts: violet instead of red */
+  --s-flag-text: #c4b5fd;
+  /* Time Out on receipts: light orange */
+  --s-timeout-text: #fdba74;
   --s-success-text: #6ee7b7;
   --s-amber-text: #fcd34d;
   --s-accent: #3b82f6;
@@ -130,6 +138,10 @@ body {
   --s-success: #10b981;
   /* readable text on the card (receipts): darker than the fill colours above */
   --s-danger-text: #b91c1c;
+  /* stopped-by-system endings on receipts: violet instead of red */
+  --s-flag-text: #6d28d9;
+  /* Time Out on receipts: light orange */
+  --s-timeout-text: #c2410c;
   --s-success-text: #047857;
   --s-amber-text: #92400e;
 }
@@ -147,6 +159,10 @@ body {
   --s-danger: #f87171;
   --s-success: #34d399;
   --s-danger-text: #fca5a5;
+  /* stopped-by-system endings on receipts: violet instead of red */
+  --s-flag-text: #c4b5fd;
+  /* Time Out on receipts: light orange */
+  --s-timeout-text: #fdba74;
   --s-success-text: #6ee7b7;
   --s-amber-text: #fcd34d;
 }

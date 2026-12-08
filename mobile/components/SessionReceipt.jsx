@@ -26,8 +26,8 @@ export const FLAGGED_ENDS = ['left_area', 'location_off', 'app_closed', 'idle'];
 
 // Readable text colours on the light and the dark card (same as the website's --s-*-text tokens)
 const tones = (isDarkMode) => (isDarkMode
-    ? { good: '#6ee7b7', bad: '#fca5a5', amber: '#fcd34d' }
-    : { good: '#047857', bad: '#b91c1c', amber: '#92400e' });
+    ? { good: '#6ee7b7', bad: '#fca5a5', flag: '#c4b5fd', timeOut: '#fdba74', amber: '#fcd34d' }
+    : { good: '#047857', bad: '#b91c1c', flag: '#6d28d9', timeOut: '#c2410c', amber: '#92400e' });
 
 // highlight: the label is coloured too (Time In green)
 const Line = ({ styles, label, value, color, highlight = false }) => (
@@ -49,7 +49,7 @@ export function SessionReceiptBody({ receipt, hideDate = false }) {
             {!hideDate && <Line styles={styles} label="DATE" value={receiptDate(receipt.time_in)} />}
             <Line styles={styles} label="ASSIGNED BUILDING" value={receipt.building ? `${receipt.building}${receipt.site_code ? ` (${receipt.site_code})` : ''}` : '—'} />
             <Line styles={styles} label="TIME IN" value={receiptTime(receipt.time_in)} color={tone.good} highlight />
-            <Line styles={styles} label="TIME OUT" value={receipt.time_out ? receiptTime(receipt.time_out) : 'Still running'} />
+            <Line styles={styles} label="TIME OUT" value={receipt.time_out ? receiptTime(receipt.time_out) : 'Still running'} color={tone.timeOut} highlight />
             <Line styles={styles} label="TIME SERVED" value={formatDuration(receipt.duration_seconds)} />
             {/* Time outside the service area: the timer was paused, so it isn't part of Time Served */}
             <Line
@@ -62,7 +62,7 @@ export function SessionReceiptBody({ receipt, hideDate = false }) {
                 styles={styles}
                 label="ENDED BY"
                 value={`${receipt.end_reason_label || '—'}${receipt.out_distance_m != null && flagged ? ` (${receipt.out_distance_m} m away)` : ''}`}
-                color={flagged ? tone.bad : tone.good}
+                color={flagged ? tone.flag : tone.good}
             />
 
         </View>
@@ -75,7 +75,7 @@ export default function SessionReceipt({ receipt, onClose }) {
     const styles = getStyles(colors);
     if (!receipt) return null;
     const flagged = FLAGGED_ENDS.includes(receipt.end_reason);
-    const accent = flagged ? tones(isDarkMode).bad : tones(isDarkMode).good;
+    const accent = flagged ? tones(isDarkMode).flag : tones(isDarkMode).good;
 
     return (
         <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
@@ -85,7 +85,7 @@ export default function SessionReceipt({ receipt, onClose }) {
                 <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close receipt" />
                 <View style={styles.card}>
                     <ScrollView contentContainerStyle={{ padding: 20 }}>
-                        <View style={[styles.iconCircle, { backgroundColor: flagged ? 'rgba(239,68,68,0.12)' : 'rgba(16,185,129,0.12)' }]}>
+                        <View style={[styles.iconCircle, { backgroundColor: flagged ? 'rgba(124,58,237,0.12)' : 'rgba(16,185,129,0.12)' }]}>
                             {flagged ? <AlertTriangle size={24} color={accent} /> : <CheckCircle2 size={24} color={accent} />}
                         </View>
                         <Text style={styles.title}>Time-Out Receipt</Text>
