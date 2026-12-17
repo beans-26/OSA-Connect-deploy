@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Ticket } from 'lucide-react';
 import saluteFace from '../../assets/salute.png';
 import { ticketStatusLabel } from '../../lib/ticketStatus';
@@ -20,7 +20,11 @@ const ticketBadge = (status) =>
 // (the dashboard and the shell keep it fresh), so opening this page doesn't download it again.
 const ETickets = () => {
     const { records, recordsLoaded, reload, guideAsk } = useStudentShell();
-    const tickets = records.tickets;
+    // Newest e-ticket first (created_at; ids are Mongo ObjectIds, which grow over time, as the tie-break)
+    const tickets = useMemo(() => [...records.tickets].sort((a, b) => {
+        const diff = (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+        return diff || String(b.id).localeCompare(String(a.id));
+    }), [records.tickets]);
     const [openTicket, setOpenTicket] = useState(null);
     const [guideGeneral, setGuideGeneral] = useState(false);
     const [guideTicket, setGuideTicket] = useState(null);

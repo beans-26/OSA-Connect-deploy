@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronRight, Ticket } from 'lucide-react-native';
@@ -26,7 +26,11 @@ export default function ETicketsScreen() {
     const { isDarkMode, colors } = useTheme();
     const { records, recordsLoaded, reload, guideAsk } = useStudentShell();
     const styles = getStyles(colors, isDarkMode);
-    const tickets = records.tickets;
+    // Newest e-ticket first (created_at; ids are Mongo ObjectIds, which grow over time, as the tie-break)
+    const tickets = useMemo(() => [...records.tickets].sort((a, b) => {
+        const diff = (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
+        return diff || String(b.id).localeCompare(String(a.id));
+    }), [records.tickets]);
     const [openTicket, setOpenTicket] = useState(null);
     const [guideGeneral, setGuideGeneral] = useState(false);
     const [guideTicket, setGuideTicket] = useState(null);
